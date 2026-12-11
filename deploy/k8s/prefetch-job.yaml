@@ -1,0 +1,52 @@
+# One-off Job that downloads the ArtiFixer checkpoint and the base models onto the PVC.
+# Replace ARTIFIXER_API_IMAGE and set PROFILE (1.3b or 14b) before applying; see README.md.
+# Needs outbound access to huggingface.co (or set HF_ENDPOINT to a mirror).
+# If nvidia/ArtiFixer is gated for your account, create the hf-token secret first:
+#   kubectl -n $NAMESPACE create secret generic hf-token --from-literal=token=hf_...
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: artifixer-prefetch
+spec:
+  backoffLimit: 1
+  template:
+    metadata:
+      annotations:
+        sidecar.istio.io/inject: "false"   # an Istio sidecar would keep the Job from completing
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: prefetch
+          image: ARTIFIXER_API_IMAGE
+          command: ["bash", "-c"]
+          args:
+            - |
+              set -euo pipefail
+              case "$PROFILE" in
+                1.3b) WAN=Wan-AI/Wan2.1-T2V-1.3B-Diffusers ;;
+                14b)  WAN=Wan-AI/Wan2.1-T2V-14B-Diffusers ;;
+                *) echo "PROFILE must be 1.3b or 14b" >&2; exit 1 ;;
+              esac
+              hf download nvidia/ArtiFixer --include "artifixer-${PROFILE}.*" \
+                --local-dir /data/artifixer-checkpoints
+              hf download "$WAN"
+              hf download Qwen/Qwen3-VL-4B-Instruct
+              ls -lh /data/artifixer-checkpoints
+              du -sh "$HF_HOME"
+          env:
+            - name: PROFILE
+              value: "1.3b"
+            - name: HF_HOME
+              value: /data/.cache/huggingface
+            - name: HF_TOKEN
+              valueFrom:
+                secretKeyRef: {name: hf-token, key: token, optional: true}
+          resources:
+            requests: {cpu: "2", memory: 8Gi}
+            limits: {cpu: "4", memory: 16Gi}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: artifixer-data

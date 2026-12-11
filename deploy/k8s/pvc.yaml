@@ -1,0 +1,14 @@
+# Shared volume for checkpoints, the Hugging Face cache, scenes and job outputs.
+# Create it in the same namespace as the MLIS deployment.
+# ReadWriteMany lets the prefetch Job, notebooks and the API mount it at the same time.
+# Size: ~300Gi for the 1.3B profile, ~500Gi for 14B (67.6 GB checkpoint + the full Wan 14B base).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: artifixer-data
+spec:
+  accessModes: [ReadWriteMany]
+  resources:
+    requests:
+      storage: 300Gi
+  # storageClassName: <an RWX storage class in your PCAI cluster>
